@@ -88,12 +88,12 @@ def build_instructions() -> str:
 _DATE_NOTE = "Dates are ISO YYYY-MM-DD."
 
 
-def _end_date_type_text(days: str, unit: str, inclusive: str, exclusive: str) -> str:
+def _end_date_type_text(days: str, unit: str, inclusive: str, exclusive: str, note: str = "") -> str:
     """description of ``end_date_type`` with one worked example (pinned to the real behaviour by a test)"""
     return (
         "Which end of the Frist is returned. 'inclusive': the last day of the Frist; 'exclusive' (default): "
         f"the day after it, i.e. one {unit} later. Example: start 2025-03-03, 5 {days}: "
-        f"inclusive gives {inclusive}, exclusive gives {exclusive}."
+        f"inclusive gives {inclusive}, exclusive gives {exclusive}.{note}"
     )
 
 
@@ -123,7 +123,16 @@ _TOOL_TEXTS: dict[str, tuple[str, dict[str, str]]] = {
         {
             "start_date": "The date to start from, ISO YYYY-MM-DD.",
             "number_of_days": "Number of working days (Werktage) to add.",
-            "end_date_type": _end_date_type_text("working days", "working day", "2025-03-10", "2025-03-11"),
+            "end_date_type": _end_date_type_text(
+                "working days",
+                "working day",
+                "2025-03-10",
+                "2025-03-11",
+                note=(
+                    " The Fristen of the Fristenkalender correspond to 'inclusive': the 5WT Frist of March 2025 is "
+                    "2025-03-07, which is the result for start 2025-02-28, 5 working days, inclusive."
+                ),
+            ),
         },
     ),
     "add_calendar_days": (

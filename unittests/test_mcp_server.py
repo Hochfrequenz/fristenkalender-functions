@@ -12,6 +12,7 @@ import json
 
 import pytest  # type: ignore[import]
 from fastapi.testclient import TestClient
+from fristenkalender_generator.bdew_calendar_generator import FristenkalenderGenerator, FristenType
 
 from app.main import _mcp_app, app
 from app.mcp_server import _MCP_NAMES, build_mcp
@@ -582,3 +583,19 @@ def test_generate_fristen_for_type_mabis_2026_is_not_empty_over_mcp(tester_clien
     )
     assert result["result"].get("isError") is not True, f"tool call errored: {result}"
     assert len(result["result"]["structuredContent"]["result"]) > 0
+
+
+def test_end_date_type_inclusive_matches_the_generated_5wt_frist(tester_client: TestClient) -> None:
+    """the description says the calendar's Fristen correspond to 'inclusive' (5WT of March 2025, start 2025-02-28)"""
+    fristen = FristenkalenderGenerator().generate_fristen_for_type(2025, FristenType.MABIS)
+    frist_5wt = next(
+        f for f in fristen if f.label == "5WT" and f.date.month == 3 and f.ref_not_in_the_same_month is None
+    )
+    assert frist_5wt.date.isoformat() == "2025-03-07"
+    for end_date_type, matches in (("inclusive", True), ("exclusive", False)):
+        response = tester_client.get("/api/AddWorkingDays/2025-02-28/5", params={"end_date_type": end_date_type})
+        assert (response.json()["result_date"] == frist_5wt.date.isoformat()) is matches, end_date_type
+    tools = {t.name: t for t in asyncio.run(_build_test_mcp(app)._list_tools())}  # pylint: disable=protected-access
+    description = tools["add_working_days"].parameters["properties"]["end_date_type"]["description"]
+    assert "correspond to 'inclusive'" in description
+    assert "2025-03-07" in description and "2025-02-28" in description
