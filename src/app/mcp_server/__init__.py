@@ -25,10 +25,11 @@ from fastmcp.server.auth import AuthProvider, JWTVerifier, RemoteAuthProvider
 from fastmcp.server.http import HostOriginGuardMiddleware, RequestContextMiddleware, StarletteWithLifespan
 from fastmcp.server.providers.openapi import MCPType
 from fastmcp.tools import Tool
-from mcp.types import ToolAnnotations
+from mcp.types import Icon, ToolAnnotations
 from pydantic import AnyHttpUrl
 from starlette.routing import Route
 
+from .family import FAMILY, NOT_HERE_TOPICS, OWN_SLUG
 from .settings import McpSettings
 
 _logger = logging.getLogger(__name__)
@@ -53,6 +54,101 @@ _MCP_NAMES = {
     "generate_all_fristen_api_GenerateAllFristen__year__get": "generate_all_fristen",
     "generate_fristen_for_type_api_GenerateFristenForType__year___fristen_type__get": "generate_fristen_for_type",
 }
+
+
+MCP_NAME = "fristenkalender"
+MCP_WEBSITE_URL = "https://fristenkalender.hochfrequenz.app"
+MCP_ICON_URL = "https://fristenkalender.hochfrequenz.app/favicon/android-chrome-512x512.png"
+
+
+def build_instructions() -> str:
+    """
+    The server ``instructions`` (English, at most 2000 characters): what the server answers, which tool to
+    start with, and the ``Not here:`` paragraph built from :data:`app.mcp_server.family.FAMILY`.
+    """
+    clauses = [
+        f"{NOT_HERE_TOPICS[member.slug]} → {member.display_name} ({member.signature_tool}, {member.mcp_url})"
+        for member in FAMILY
+        if member.slug != OWN_SLUG and member.slug in NOT_HERE_TOPICS
+    ]
+    return (
+        "This server answers questions about BDEW working days (Werktage) and the Fristen of the "
+        "Fristenkalender (GPKE, MaBiS, GeLi, KoV).\n\n"
+        'Start with `add_working_days` for "N Werktage nach einem Datum" (`end_date_type=inclusive` '
+        "returns the last day of the Frist, `exclusive`, the default, the day after it). "
+        "Use `is_working_day`, `next_working_day`, `previous_working_day` and "
+        "`add_calendar_days` for single-date questions. For the Fristen of a year use `generate_all_fristen` "
+        "(all types) or `generate_fristen_for_type` (one of MABIS, GPKE, GELI, KOV). Dates are ISO "
+        "`YYYY-MM-DD`.\n\n"
+        f"Not here: {'; '.join(clauses)}."
+    )
+
+
+_DATE_NOTE = "Dates are ISO YYYY-MM-DD."
+
+
+def _end_date_type_text(days: str, unit: str, inclusive: str, exclusive: str) -> str:
+    """description of ``end_date_type`` with one worked example (pinned to the real behaviour by a test)"""
+    return (
+        "Which end of the Frist is returned. 'inclusive': the last day of the Frist; 'exclusive' (default): "
+        f"the day after it, i.e. one {unit} later. Example: start 2025-03-03, 5 {days}: "
+        f"inclusive gives {inclusive}, exclusive gives {exclusive}."
+    )
+
+
+# tool name -> (description, {parameter name -> description}); applied in _annotate_read_only.
+# The FastAPI docstrings are not touched: they feed Swagger.
+_TOOL_TEXTS: dict[str, tuple[str, dict[str, str]]] = {
+    "is_working_day": (
+        (
+            "Check whether a date is a BDEW working day (Werktag), i.e. not a weekend day, not a public holiday "
+            f"and not 24 or 31 December. {_DATE_NOTE}"
+        ),
+        {"check_date": "The date to check, ISO YYYY-MM-DD."},
+    ),
+    "next_working_day": (
+        f"Get the first BDEW working day (Werktag) after the given date. {_DATE_NOTE}",
+        {"start_date": "The date after which to look, ISO YYYY-MM-DD."},
+    ),
+    "previous_working_day": (
+        f"Get the last BDEW working day (Werktag) before the given date. {_DATE_NOTE}",
+        {"start_date": "The date before which to look, ISO YYYY-MM-DD."},
+    ),
+    "add_working_days": (
+        (
+            "Add a number of BDEW working days (Werktage) to a date, e.g. for a Frist of N Werktage after an event "
+            f"(GPKE, MaBiS, KoV). {_DATE_NOTE}"
+        ),
+        {
+            "start_date": "The date to start from, ISO YYYY-MM-DD.",
+            "number_of_days": "Number of working days (Werktage) to add.",
+            "end_date_type": _end_date_type_text("working days", "working day", "2025-03-10", "2025-03-11"),
+        },
+    ),
+    "add_calendar_days": (
+        f"Add a number of calendar days to a date. {_DATE_NOTE}",
+        {
+            "start_date": "The date to start from, ISO YYYY-MM-DD.",
+            "number_of_days": "Number of calendar days to add.",
+            "end_date_type": _end_date_type_text("calendar days", "calendar day", "2025-03-08", "2025-03-09"),
+        },
+    ),
+    "generate_all_fristen": (
+        (
+            "Generate all Fristen of the Fristenkalender (types MABIS, GPKE, GELI, KOV) for a year. "
+            "Each entry has a date, a label (e.g. 20WT) and a description."
+        ),
+        {"year": "The calendar year, e.g. 2025."},
+    ),
+    "generate_fristen_for_type": (
+        "Generate the Fristen of the Fristenkalender of one type for a year.",
+        {
+            "year": "The calendar year, e.g. 2025.",
+            "fristen_type": "The Frist type: MABIS, GPKE, GELI or KOV.",
+        },
+    ),
+}
+_FRISTEN_TYPES = ["MABIS", "GPKE", "GELI", "KOV"]
 
 
 def _build_route_map_fn() -> Callable[[Any, Any], MCPType]:
@@ -87,7 +183,39 @@ def _annotate_read_only(_route: Any, component: Any) -> None:
         # MCP SDK v2 (fastmcp>=4) uses snake_case field names; the wire format stays camelCase
         # (``readOnlyHint``). Do not pass the camelCase alias to model_copy(update=...): pydantic
         # does not validate/alias there, so the hint would be silently dropped.
-        component.annotations = base.model_copy(update={"read_only_hint": True})
+        component.annotations = base.model_copy(update={"read_only_hint": True, "open_world_hint": False})
+        _apply_texts(component)
+
+
+def build_mcp(app: FastAPI, auth: AuthProvider | None = None) -> FastMCP:
+    """build the MCP server from ``app``; the single builder used by :func:`attach_mcp` and the tests"""
+    return FastMCP.from_fastapi(
+        app=app,
+        name=MCP_NAME,
+        version=app.version,  # the app's own release version, not FastMCP's
+        website_url=MCP_WEBSITE_URL,
+        icons=[Icon(src=MCP_ICON_URL, mime_type="image/png", sizes=["512x512"])],
+        instructions=build_instructions(),
+        route_map_fn=_build_route_map_fn(),
+        mcp_component_fn=_annotate_read_only,  # every tool is annotated read-only
+        mcp_names=_MCP_NAMES,
+        auth=auth,  # forwarded to FastMCP.__init__; None means unauthenticated (dev)
+    )
+
+
+def _apply_texts(component: Tool) -> None:
+    """set the agent-facing description and parameter descriptions (and the ``fristen_type`` enum)"""
+    texts = _TOOL_TEXTS.get(component.name)
+    if texts is None:
+        return
+    component.description = texts[0]
+    properties = component.parameters.get("properties", {})
+    for parameter, description in texts[1].items():
+        if parameter in properties:
+            properties[parameter]["description"] = description
+    # MCP only: the REST signature stays a plain str (REST answers 400 for invalid values, accepts lower case)
+    if component.name == "generate_fristen_for_type" and "fristen_type" in properties:
+        properties["fristen_type"]["enum"] = list(_FRISTEN_TYPES)
 
 
 def _build_auth(settings: McpSettings) -> AuthProvider | None:
@@ -149,14 +277,7 @@ def attach_mcp(app: FastAPI) -> StarletteWithLifespan | None:
         return None
 
     auth = _build_auth(settings)
-    mcp = FastMCP.from_fastapi(
-        app=app,
-        name=f"{app.title} (MCP)",  # derive from the REST app's title; tag as the MCP surface
-        route_map_fn=_build_route_map_fn(),
-        mcp_component_fn=_annotate_read_only,  # every tool is annotated read-only
-        mcp_names=_MCP_NAMES,
-        auth=auth,  # forwarded to FastMCP.__init__; None means unauthenticated (dev)
-    )
+    mcp = build_mcp(app, auth)
 
     mcp_app = mcp.http_app(path="/mcp")
     # re-attach FastMCP's app-level middleware around ONLY the /mcp route so the REST API
