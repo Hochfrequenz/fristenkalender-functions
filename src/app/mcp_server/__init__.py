@@ -129,8 +129,10 @@ _TOOL_TEXTS: dict[str, tuple[str, dict[str, str]]] = {
                 "2025-03-10",
                 "2025-03-11",
                 note=(
-                    " The Fristen of the Fristenkalender correspond to 'inclusive': the 5WT Frist of March 2025 is "
-                    "2025-03-07, which is the result for start 2025-02-28, 5 working days, inclusive."
+                    " The nWT Fristen (5WT, 10WT, ... 42WT, counted from the start of a month) correspond to "
+                    "'inclusive' when start is the last day of the previous month; the 5WT Frist of March 2025 is "
+                    "2025-03-07, the result for start 2025-02-28, 5 working days, inclusive. "
+                    "LWT and 3LWT are counted back from the month end and cannot be reproduced with this tool."
                 ),
             ),
         },
