@@ -92,8 +92,7 @@ def _end_date_type_text(days: str, unit: str, inclusive: str, exclusive: str) ->
     return (
         "Which end of the Frist is returned. 'inclusive': the last day of the Frist; 'exclusive' (default): "
         f"the day after it, i.e. one {unit} later. Example: start 2025-03-03, 5 {days}: "
-        f"inclusive gives {inclusive}, exclusive gives {exclusive}. "
-        "For the last day on which something may still happen, use 'inclusive'."
+        f"inclusive gives {inclusive}, exclusive gives {exclusive}."
     )
 
 
