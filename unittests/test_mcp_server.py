@@ -8,6 +8,7 @@ enabled, and a wrapped tool actually works end-to-end over an MCP session.
 """
 
 import asyncio
+import json
 
 import pytest  # type: ignore[import]
 from fastapi.testclient import TestClient
@@ -437,8 +438,6 @@ def _mcp_rpc(  # pylint: disable=too-many-arguments
     extra_headers: dict[str, str] | None = None,
 ) -> dict:
     """Send a JSON-RPC request over an MCP session and return the parsed JSON-RPC response."""
-    import json
-
     resp = client.post(
         "/mcp",
         headers={**_MCP_HEADERS, **(extra_headers or {}), "mcp-session-id": session_id},
@@ -515,9 +514,35 @@ def test_initialize_reports_server_identity_on_the_wire(tester_client: TestClien
         },
     )
     assert resp.status_code == 200, resp.text
-    import json
-
     data = next(json.loads(line[6:]) for line in resp.text.splitlines() if line.startswith("data: "))["result"]
     assert data["serverInfo"]["name"] == "fristenkalender"
     assert data["serverInfo"]["version"] == app.version
     assert data["instructions"].splitlines()[-1].startswith("Not here: ")
+
+
+@pytest.mark.parametrize(
+    ("tool", "end_date_type", "expected"),
+    [
+        ("add_calendar_days", "inclusive", "2025-03-08"),
+        ("add_calendar_days", "exclusive", "2025-03-09"),
+        ("add_working_days", "inclusive", "2025-03-10"),
+        ("add_working_days", "exclusive", "2025-03-11"),
+    ],
+)
+def test_end_date_type_semantics_match_the_tool_descriptions(
+    tester_client: TestClient, tool: str, end_date_type: str, expected: str
+) -> None:
+    """pins the worked example in the ``end_date_type`` descriptions (start 2025-03-03, 5 days) to the real result"""
+    session_id = _mcp_session(tester_client)
+    result = _mcp_call(
+        tester_client,
+        session_id,
+        call_id=2,
+        tool=tool,
+        arguments={"start_date": "2025-03-03", "number_of_days": 5, "end_date_type": end_date_type},
+    )
+    assert result["result"]["structuredContent"]["result_date"] == expected
+    tools = {t.name: t for t in asyncio.run(_build_test_mcp(app)._list_tools())}  # pylint: disable=protected-access
+    description = tools[tool].parameters["properties"]["end_date_type"]["description"]
+    assert f"2025-03-03, 5 {'calendar' if 'calendar' in tool else 'working'} days" in description
+    assert expected in description

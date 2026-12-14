@@ -74,8 +74,9 @@ def build_instructions() -> str:
     return (
         "This server answers questions about BDEW working days (Werktage) and the Fristen of the "
         "Fristenkalender (GPKE, MaBiS, GeLi, KoV).\n\n"
-        'Start with `add_working_days` for "N Werktage nach einem Datum" (use `end_date_type` to choose '
-        "whether the start date counts). Use `is_working_day`, `next_working_day`, `previous_working_day` and "
+        'Start with `add_working_days` for "N Werktage nach einem Datum" (`end_date_type=inclusive` '
+        "returns the last day of the Frist, `exclusive`, the default, the day after it). "
+        "Use `is_working_day`, `next_working_day`, `previous_working_day` and "
         "`add_calendar_days` for single-date questions. For the Fristen of a year use `generate_all_fristen` "
         "(all types) or `generate_fristen_for_type` (one of MABIS, GPKE, GELI, KOV). Dates are ISO "
         "`YYYY-MM-DD`.\n\n"
@@ -84,6 +85,17 @@ def build_instructions() -> str:
 
 
 _DATE_NOTE = "Dates are ISO YYYY-MM-DD."
+
+
+def _end_date_type_text(days: str, unit: str, inclusive: str, exclusive: str) -> str:
+    """description of ``end_date_type`` with one worked example (pinned to the real behaviour by a test)"""
+    return (
+        "Which end of the Frist is returned. 'inclusive': the last day of the Frist; 'exclusive' (default): "
+        f"the day after it, i.e. one {unit} later. Example: start 2025-03-03, 5 {days}: "
+        f"inclusive gives {inclusive}, exclusive gives {exclusive}. "
+        "For the last day on which something may still happen, use 'inclusive'."
+    )
+
 
 # tool name -> (description, {parameter name -> description}); applied in _annotate_read_only.
 # The FastAPI docstrings are not touched: they feed Swagger.
@@ -111,7 +123,7 @@ _TOOL_TEXTS: dict[str, tuple[str, dict[str, str]]] = {
         {
             "start_date": "The date to start from, ISO YYYY-MM-DD.",
             "number_of_days": "Number of working days (Werktage) to add.",
-            "end_date_type": "'exclusive' (default): the start date is not counted; 'inclusive': it is.",
+            "end_date_type": _end_date_type_text("working days", "working day", "2025-03-10", "2025-03-11"),
         },
     ),
     "add_calendar_days": (
@@ -119,18 +131,18 @@ _TOOL_TEXTS: dict[str, tuple[str, dict[str, str]]] = {
         {
             "start_date": "The date to start from, ISO YYYY-MM-DD.",
             "number_of_days": "Number of calendar days to add.",
-            "end_date_type": "'exclusive' (default): the start date is not counted; 'inclusive': it is.",
+            "end_date_type": _end_date_type_text("calendar days", "calendar day", "2025-03-08", "2025-03-09"),
         },
     ),
     "generate_all_fristen": (
         (
             "Generate all Fristen of the Fristenkalender (types MABIS, GPKE, GELI, KOV) for a year. "
-            f"Each entry has a date, a label (e.g. 20WT) and a description. {_DATE_NOTE}"
+            "Each entry has a date, a label (e.g. 20WT) and a description."
         ),
         {"year": "The calendar year, e.g. 2025."},
     ),
     "generate_fristen_for_type": (
-        f"Generate the Fristen of the Fristenkalender of one type for a year. {_DATE_NOTE}",
+        "Generate the Fristen of the Fristenkalender of one type for a year.",
         {
             "year": "The calendar year, e.g. 2025.",
             "fristen_type": "The Frist type: MABIS, GPKE, GELI or KOV.",
