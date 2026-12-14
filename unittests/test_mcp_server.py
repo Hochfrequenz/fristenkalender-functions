@@ -146,6 +146,28 @@ def test_tools_have_annotations_descriptions_and_enum() -> None:
     ]
 
 
+def test_generate_fristen_for_type_description_names_the_last_gpke_frist() -> None:
+    """the empty GPKE result for later years is announced in the description, and GPKE is no example"""
+    tools = {t.name: t for t in asyncio.run(_build_test_mcp(app)._list_tools())}  # pylint: disable=protected-access
+    tool = tools["generate_fristen_for_type"]
+    assert "2025-05-27" in (tool.description or "")
+    assert "empty list" in (tool.description or "")
+    assert "e.g. MABIS" in tool.parameters["properties"]["fristen_type"]["description"]
+    for name, other in tools.items():
+        texts = [other.description or ""] + [p.get("description", "") for p in other.parameters["properties"].values()]
+        assert not any("e.g., GPKE" in text for text in texts), name
+
+
+def test_gpkes_empty_result_is_unchanged_on_rest_and_mabis_2026_is_not_empty(tester_client: TestClient) -> None:
+    """REST still answers 200 with [] for GPKE 2026; MABIS 2026 is non-empty"""
+    gpke = tester_client.get("/api/GenerateFristenForType/2026/GPKE")
+    assert gpke.status_code == 200
+    assert gpke.json() == []
+    mabis = tester_client.get("/api/GenerateFristenForType/2026/MABIS")
+    assert mabis.status_code == 200
+    assert len(mabis.json()) > 0
+
+
 def test_invalid_fristen_type_is_still_400_on_rest(tester_client: TestClient) -> None:
     """the enum is MCP only: REST keeps answering 400 for invalid and accepts lower case"""
     assert tester_client.get("/api/GenerateFristenForType/2023/hhhhhh").status_code == 400
@@ -546,3 +568,17 @@ def test_end_date_type_semantics_match_the_tool_descriptions(
     description = tools[tool].parameters["properties"]["end_date_type"]["description"]
     assert f"2025-03-03, 5 {'calendar' if 'calendar' in tool else 'working'} days" in description
     assert expected in description
+
+
+def test_generate_fristen_for_type_mabis_2026_is_not_empty_over_mcp(tester_client: TestClient) -> None:
+    """MABIS 2026 returns Fristen over an MCP session (GPKE 2026 is the empty one)"""
+    session_id = _mcp_session(tester_client)
+    result = _mcp_call(
+        tester_client,
+        session_id,
+        call_id=2,
+        tool="generate_fristen_for_type",
+        arguments={"year": 2026, "fristen_type": "MABIS"},
+    )
+    assert result["result"].get("isError") is not True, f"tool call errored: {result}"
+    assert len(result["result"]["structuredContent"]["result"]) > 0

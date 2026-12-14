@@ -78,8 +78,9 @@ def build_instructions() -> str:
         "returns the last day of the Frist, `exclusive`, the default, the day after it). "
         "Use `is_working_day`, `next_working_day`, `previous_working_day` and "
         "`add_calendar_days` for single-date questions. For the Fristen of a year use `generate_all_fristen` "
-        "(all types) or `generate_fristen_for_type` (one of MABIS, GPKE, GELI, KOV). Dates are ISO "
-        "`YYYY-MM-DD`.\n\n"
+        "(all types) or `generate_fristen_for_type` (one of MABIS, GPKE, GELI, KOV). "
+        "GPKE has no Fristen from 2025-06-06 on (24h Lieferantenwechsel); an empty list for GPKE is correct. "
+        "Dates are ISO `YYYY-MM-DD`.\n\n"
         f"Not here: {'; '.join(clauses)}."
     )
 
@@ -141,10 +142,17 @@ _TOOL_TEXTS: dict[str, tuple[str, dict[str, str]]] = {
         {"year": "The calendar year, e.g. 2025."},
     ),
     "generate_fristen_for_type": (
-        "Generate the Fristen of the Fristenkalender of one type for a year.",
+        (
+            "Generate the Fristen of the Fristenkalender of one type for a year. "
+            "GPKE: the last Frist is 2025-05-27 (2025 returns 6 Fristen, 2026 and 2027 return an empty list); "
+            "an empty list for GPKE in a later year is correct, not an error. "
+            "MABIS, GELI and KOV return Fristen for 2024 to 2027."
+        ),
         {
             "year": "The calendar year, e.g. 2025.",
-            "fristen_type": "The Frist type: MABIS, GPKE, GELI or KOV.",
+            "fristen_type": (
+                "The Frist type: MABIS, GPKE, GELI or KOV, e.g. MABIS. GPKE has no Fristen after 2025-05-27."
+            ),
         },
     ),
 }
