@@ -13,21 +13,13 @@ import pytest  # type: ignore[import]
 from fastapi.testclient import TestClient
 
 from app.main import _mcp_app, app
-from app.mcp_server import _MCP_NAMES, _annotate_read_only, _build_route_map_fn
+from app.mcp_server import _MCP_NAMES, build_mcp
 from app.mcp_server.settings import McpSettings
 
 
 def _build_test_mcp(fastapi_app):  # type: ignore[no-untyped-def]
-    """build an MCP from the app exactly as attach_mcp does (route filter + read-only tags)"""
-    from fastmcp import FastMCP
-
-    return FastMCP.from_fastapi(
-        app=fastapi_app,
-        name="test",
-        route_map_fn=_build_route_map_fn(),
-        mcp_component_fn=_annotate_read_only,
-        mcp_names=_MCP_NAMES,
-    )
+    """build an MCP from the app with the very builder attach_mcp uses"""
+    return build_mcp(fastapi_app)
 
 
 # the exact read-only tool set we expect (the JSON data endpoints; the two ICS-export
@@ -108,6 +100,55 @@ def test_all_tools_are_annotated_read_only() -> None:
     assert tools, "expected some tools"
     for tool in tools:
         assert tool.annotations is not None and tool.annotations.read_only_hint is True, tool.name
+
+
+def test_server_identity_and_instructions() -> None:
+    """name, version, website, icon and the instructions incl. the two ``Not here:`` clauses"""
+    mcp = _build_test_mcp(app)
+    assert mcp.name == "fristenkalender"
+    assert mcp.version == app.version
+    assert not mcp.version.startswith("4.")
+    assert mcp.website_url == "https://fristenkalender.hochfrequenz.app"
+    assert mcp.icons is not None and len(mcp.icons) == 1
+    assert mcp.icons[0].mime_type == "image/png"
+    assert mcp.icons[0].src.endswith("/favicon/android-chrome-512x512.png")
+    instructions = mcp.instructions
+    assert instructions is not None and len(instructions) <= 2000
+    assert instructions.splitlines()[-1].startswith("Not here: ")
+    assert (
+        "content of a Prüfidentifikator (segments, codes) → AHB-Tabellen "
+        "(get_ahb, https://ahb-tabellen.hochfrequenz.app/mcp)" in instructions
+    )
+    assert (
+        "which process step has which deadline, who sends what to whom → MaKo-Prozesse "
+        "(search_processes, https://mako-prozesse.hochfrequenz.app/mcp)" in instructions
+    )
+    assert "azurecontainerapps" not in instructions  # no clause for the own server
+
+
+def test_tools_have_annotations_descriptions_and_enum() -> None:
+    """every tool: readOnlyHint, openWorldHint=False, an English description; fristen_type is an enum"""
+    tools = {t.name: t for t in asyncio.run(_build_test_mcp(app)._list_tools())}  # pylint: disable=protected-access
+    assert set(tools) == EXPECTED_TOOL_NAMES
+    for name, tool in tools.items():
+        assert tool.annotations is not None, name
+        assert tool.annotations.read_only_hint is True, name
+        assert tool.annotations.open_world_hint is False, name
+        assert tool.description, name
+        for parameter in tool.parameters["properties"].values():
+            assert parameter.get("description"), name
+    assert tools["generate_fristen_for_type"].parameters["properties"]["fristen_type"]["enum"] == [
+        "MABIS",
+        "GPKE",
+        "GELI",
+        "KOV",
+    ]
+
+
+def test_invalid_fristen_type_is_still_400_on_rest(tester_client: TestClient) -> None:
+    """the enum is MCP only: REST keeps answering 400 for invalid and accepts lower case"""
+    assert tester_client.get("/api/GenerateFristenForType/2023/hhhhhh").status_code == 400
+    assert tester_client.get("/api/GenerateFristenForType/2023/gpke").status_code == 200
 
 
 def test_tool_names_are_the_clean_remapped_ones() -> None:
@@ -455,3 +496,28 @@ def test_is_working_day_tool_works_over_mcp_session(tester_client: TestClient) -
     assert result["result"].get("isError") is not True, f"tool call errored: {result}"
     structured = result["result"]["structuredContent"]
     assert structured["is_working_day"] is False
+
+
+def test_initialize_reports_server_identity_on_the_wire(tester_client: TestClient) -> None:
+    """``initialize`` reports name, the app's own version and the instructions"""
+    resp = tester_client.post(
+        "/mcp",
+        headers=_MCP_HEADERS,
+        json={
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-03-26",
+                "capabilities": {},
+                "clientInfo": {"name": "pytest", "version": "1.0"},
+            },
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    import json
+
+    data = next(json.loads(line[6:]) for line in resp.text.splitlines() if line.startswith("data: "))["result"]
+    assert data["serverInfo"]["name"] == "fristenkalender"
+    assert data["serverInfo"]["version"] == app.version
+    assert data["instructions"].splitlines()[-1].startswith("Not here: ")
