@@ -16,7 +16,7 @@ docker run -p 8000:80 ghcr.io/hochfrequenz/fristenkalender-functions:latest
 
 ## API Documentation
 
-The API documentation is available at the [`/docs` endpoint (OpenAPI/Swagger UI)](https://fristenkalender-api.happyfield-64ecc075.westeurope.azurecontainerapps.io/docs).
+The API documentation is available at the [`/docs` endpoint (OpenAPI/Swagger UI)](https://fristenkalender-api.hochfrequenz.app/docs) (stage: [https://fristenkalender-api-stage.hochfrequenz.app/docs](https://fristenkalender-api-stage.hochfrequenz.app/docs)).
 
 ## MCP Server
 
@@ -48,17 +48,17 @@ exactly one fails startup on purpose.
 | Variable | Value |
 | --- | --- |
 | `MCP_AUTH0_ISSUER_BASE_URL` | `https://auth.hochfrequenz.de/` |
-| `MCP_AUTH0_AUDIENCE` | the canonical `/mcp` URL of the deployment (prod: `https://fristenkalender-api.happyfield-64ecc075.westeurope.azurecontainerapps.io/mcp`) |
+| `MCP_AUTH0_AUDIENCE` | the canonical `/mcp` URL of the deployment (prod: `https://fristenkalender-api.hochfrequenz.app/mcp`, stage: `https://fristenkalender-api-stage.hochfrequenz.app/mcp`) |
 
-On Azure these are set from the Bicep container-app template
-([`infra/bicep/modules/container-app.bicep`](infra/bicep/modules/container-app.bicep)) and
-applied automatically on the next release deploy — not via the Azure Portal. The matching
-Auth0 API (resource server) must be created once by hand.
+In production they are set in the `.env` of the `fristenkalender` / `fristenkalender-stage` stacks
+in [hf-apps-collection](https://github.com/Hochfrequenz/hf-apps-collection) (see their
+`.env.example`). The matching Auth0 API (resource server) must be created once per environment by
+hand; its identifier is immutable.
 
 ### Verifying a deployment
 
 ```bash
-EXPECT_AUTH=1 scripts/verify-mcp.sh https://fristenkalender-api.happyfield-64ecc075.westeurope.azurecontainerapps.io
+EXPECT_AUTH=1 scripts/verify-mcp.sh https://fristenkalender-api.hochfrequenz.app
 ```
 
 `EXPECT_AUTH=1` makes the script *require* auth to be on: it expects a `401` plus the RFC 9728
@@ -76,16 +76,28 @@ uv run fastapi dev src/app/main.py
 
 Then open [http://localhost:8000/docs](http://localhost:8000/docs) to view the API documentation.
 
-## CI/CD
+## Deployment
 
-When you publish a [new release in GitHub](https://github.com/Hochfrequenz/fristenkalender-functions/releases/new), the [`deploy-azure.yml`](.github/workflows/deploy-azure.yml) workflow automatically:
-1. Builds the Docker image
-2. Pushes it to Azure Container Registry
-3. Deploys to Azure Container Apps
+The API runs on the HF-Apps platform ([hf-apps-collection](https://github.com/Hochfrequenz/hf-apps-collection)),
+as a second container in the Fristenkalender stacks, next to the [frontend](https://github.com/Hochfrequenz/fristenkalender-frontend)
+([ADR-0028](https://github.com/Hochfrequenz/hf-apps-collection/blob/main/docs/adr/0028-fristenkalender-api-alongside-its-frontend.md)):
 
-[Another workflow](.github/workflows/publish-ghcr.yml) automatically builds a Docker image and pushes it to GHCR.
-This image on GHCR is used e.g. by the [frontend](https://github.com/Hochfrequenz/fristenkalender-frontend) for its integration tests.
+| Environment | URL |
+| --- | --- |
+| prod | <https://fristenkalender-api.hochfrequenz.app> |
+| stage | <https://fristenkalender-api-stage.hochfrequenz.app> |
 
-### Azure Resources
+**A GitHub release is the deployment.** [`publish-ghcr.yml`](.github/workflows/publish-ghcr.yml)
+builds the image, pushes `ghcr.io/hochfrequenz/fristenkalender-functions:<tag>` and asks
+hf-apps-collection to pin it: a **pre-release** (`v2.7.0-rc1`) goes to stage only, a **release** to
+stage and prod. How that works, and how to hold back or roll back a release, is described once for
+all apps in [hf-apps-collection `docs/RELEASING.md`](https://github.com/Hochfrequenz/hf-apps-collection/blob/main/docs/RELEASING.md).
+`:latest` moves only for a full release.
 
-We only run 1 instance, the production environment: [Azure Portal fristenkalender-api Container App](https://portal.azure.com/#@hochfrequenz.de/resource/subscriptions/2384dcc1-2c97-4c32-932d-44215b137f7a/resourceGroups/rg-fristenkalender-prod/providers/Microsoft.App/containerApps/fristenkalender-api/containerapp) (in the `hochfrequenz.de` tenant).
+### Azure (being retired)
+
+Until the cutover is complete, the old instance on Azure Container Apps
+(`fristenkalender-api.happyfield-64ecc075.westeurope.azurecontainerapps.io`) keeps running and is
+still updated by [`deploy-azure.yml`](.github/workflows/deploy-azure.yml) on every published
+release, so a rollback to it stays possible. It, `infra/bicep/` and `azure.yaml` are removed once
+both environments run on hf-apps-collection and MCP clients have moved to the new URL.

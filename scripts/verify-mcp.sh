@@ -10,7 +10,7 @@
 #
 # Usage:
 #   scripts/verify-mcp.sh <base-url>
-#   EXPECT_AUTH=1 scripts/verify-mcp.sh https://fristenkalender-api.happyfield-64ecc075.westeurope.azurecontainerapps.io
+#   EXPECT_AUTH=1 scripts/verify-mcp.sh https://fristenkalender-api.hochfrequenz.app
 #   scripts/verify-mcp.sh http://localhost:8000   # local dev (auth usually OFF)
 #
 # Set EXPECT_AUTH=1 to REQUIRE auth to be on (fail unless /mcp answers 401 + RFC 9728).

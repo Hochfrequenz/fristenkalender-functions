@@ -18,9 +18,9 @@ Env vars mirror the sibling repos so cross-repo ops is uniform:
 Auth is optional: set BOTH issuer and audience to enable it, NEITHER to run
 ``/mcp`` unauthenticated (local dev / spike). Setting exactly one raises -- a
 partial config almost certainly means a misconfigured deployment, and silently
-exposing the endpoint would be worse. fristenkalender is prod-only, so one Auth0
-API is needed for prod (the canonical URI is the prod ``/mcp`` URL); on Azure
-these env vars are set from the Bicep container-app template, not manually.
+exposing the endpoint would be worse. There is one Auth0 API per environment, whose
+identifier is that environment's canonical ``/mcp`` URL; in production these env vars
+come from the stack's ``.env`` in Hochfrequenz/hf-apps-collection (``stacks/fristenkalender*``).
 """
 
 from urllib.parse import urlsplit, urlunsplit
