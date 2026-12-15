@@ -127,7 +127,7 @@ def test_server_identity_and_instructions() -> None:
         "which process step has which deadline, who sends what to whom → MaKo-Prozesse "
         "(search_processes, https://mako-prozesse.hochfrequenz.app/mcp)" in instructions
     )
-    assert "azurecontainerapps" not in instructions  # no clause for the own server
+    assert "fristenkalender-api" not in instructions  # no clause for the own server
 
 
 def test_tools_have_annotations_descriptions_and_enum() -> None:

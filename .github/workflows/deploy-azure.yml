@@ -12,6 +12,9 @@ permissions:
 jobs:
   deploy:
     name: Deploy to Azure
+    # `published` also fires for pre-releases. Those are for stage on hf-apps-collection; the Azure
+    # instance is production only and must never run an -rc build. Removed with the Azure instance.
+    if: ${{ !github.event.release.prerelease }}
     runs-on: ubuntu-latest
     environment: Production
 

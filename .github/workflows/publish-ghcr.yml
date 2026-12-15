@@ -18,9 +18,9 @@ jobs:
       - name: Check out the repo
         uses: actions/checkout@v7
       - name: get version tag
-        run: |
-          VERSION=$(echo ${GITHUB_REF#refs/tags/})
-          echo "VERSION=$VERSION" >> $GITHUB_ENV
+        env:
+          TAG_NAME: ${{ github.event.release.tag_name }}
+        run: echo "VERSION=$TAG_NAME" >> "$GITHUB_ENV"
       - name: Update version.json
         run: |
           chmod +x ./scripts/update_version.sh
@@ -31,9 +31,83 @@ jobs:
           GHCR_USER: ${{ github.actor }}
         run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
       - name: Build and push
+        # Every release publishes its version tag. `latest` moves only for a full release:
+        # this workflow also runs for pre-releases, and anything tracking `latest` (the frontend's
+        # integration tests, for one) must not end up on an -rc build.
+        env:
+          PRERELEASE: ${{ github.event.release.prerelease }}
         run: |
-          docker build --build-arg VERSION=$VERSION -t fristenkalender-functions:$VERSION .
-          docker tag fristenkalender-functions:$VERSION ghcr.io/hochfrequenz/fristenkalender-functions:$VERSION
-          docker tag fristenkalender-functions:$VERSION ghcr.io/hochfrequenz/fristenkalender-functions:latest
-          docker push ghcr.io/hochfrequenz/fristenkalender-functions:$VERSION
-          docker push ghcr.io/hochfrequenz/fristenkalender-functions:latest
+          docker build --build-arg VERSION="$VERSION" -t "fristenkalender-functions:$VERSION" .
+          docker tag "fristenkalender-functions:$VERSION" "ghcr.io/hochfrequenz/fristenkalender-functions:$VERSION"
+          docker push "ghcr.io/hochfrequenz/fristenkalender-functions:$VERSION"
+
+          if [ "$PRERELEASE" = "true" ]; then
+            echo "Pre-release $VERSION — leaving :latest where it is."
+          else
+            docker tag "fristenkalender-functions:$VERSION" "ghcr.io/hochfrequenz/fristenkalender-functions:latest"
+            docker push "ghcr.io/hochfrequenz/fristenkalender-functions:latest"
+          fi
+
+      - name: Report the pushed digest
+        # A deployment pins tag and digest together, see hf-apps-collection ADR-0014:
+        # https://github.com/Hochfrequenz/hf-apps-collection/blob/main/docs/adr/0014-image-pinning-updates.md
+        # The run summary shows the `tag@digest` line ready to copy.
+        env:
+          PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          DIGEST=$(docker buildx imagetools inspect "ghcr.io/hochfrequenz/fristenkalender-functions:$VERSION" --format '{{.Manifest.Digest}}')
+          echo "DIGEST=$DIGEST" >> "$GITHUB_ENV"
+          {
+            echo "### Published \`$VERSION\`"
+            echo
+            echo '```'
+            echo "ghcr.io/hochfrequenz/fristenkalender-functions:$VERSION@$DIGEST"
+            echo '```'
+            echo
+            echo "Pre-release: \`$PRERELEASE\` (\`:latest\` moves only for a full release)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Hand the release to the platform (hf-apps-collection ADR-0027): its "Deploy image"
+      # workflow opens one auto-merging bump PR — stage for a pre-release, stage + prod for a
+      # release — and Dockhand deploys what reaches main. The trigger app may only *start* that
+      # workflow (Actions: write); it cannot change anything in hf-apps-collection itself.
+      # Skipped until the app is set up, so a release never fails on a missing deploy key.
+      - name: Token to trigger the platform deploy
+        id: trigger
+        if: vars.HF_APPS_DEPLOY_TRIGGER_APP_ID != ''
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.HF_APPS_DEPLOY_TRIGGER_APP_ID }}
+          private-key: ${{ secrets.HF_APPS_DEPLOY_TRIGGER_PRIVATE_KEY }}
+          owner: Hochfrequenz
+          repositories: hf-apps-collection
+          # Narrow the token to what the step needs, whatever else the app may be granted later.
+          permission-actions: write
+
+      - name: Request the platform deploy
+        if: steps.trigger.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ steps.trigger.outputs.token }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+          RELEASE_URL: ${{ github.event.release.html_url }}
+        run: |
+          gh workflow run deploy-image.yml --repo Hochfrequenz/hf-apps-collection --ref main \
+            -f image=ghcr.io/hochfrequenz/fristenkalender-functions \
+            -f tag="$VERSION" \
+            -f digest="$DIGEST" \
+            -f prerelease="$PRERELEASE" \
+            -f source="$RELEASE_URL"
+          {
+            echo
+            echo "Deploy requested: [hf-apps-collection → Deploy image](https://github.com/Hochfrequenz/hf-apps-collection/actions/workflows/deploy-image.yml)."
+            if [ "$PRERELEASE" = "true" ]; then
+              echo "Pre-release: stage only."
+            else
+              echo "Release: stage and prod, in one PR that merges itself."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Note the skipped deploy
+        if: steps.trigger.outcome == 'skipped'
+        run: |
+          echo "::notice::HF_APPS_DEPLOY_TRIGGER_APP_ID is not set — no platform deploy requested. Deploy by hand (hf-apps-collection, Actions → Deploy image)."
