@@ -9,13 +9,16 @@ enabled, and a wrapped tool actually works end-to-end over an MCP session.
 
 import asyncio
 import json
+from datetime import date, timedelta
 
 import pytest  # type: ignore[import]
 from fastapi.testclient import TestClient
+from fristenkalender_generator.bdew_calendar_generator import FristenkalenderGenerator
 
 from app.main import _mcp_app, app
 from app.mcp_server import _MCP_NAMES, build_mcp
 from app.mcp_server.settings import McpSettings
+from app.routers.calendar import add_working_days_endpoint
 
 
 def _build_test_mcp(fastapi_app):  # type: ignore[no-untyped-def]
@@ -144,6 +147,28 @@ def test_tools_have_annotations_descriptions_and_enum() -> None:
         "GELI",
         "KOV",
     ]
+
+
+def test_generate_fristen_for_type_description_names_the_last_gpke_frist() -> None:
+    """the empty GPKE result for later years is announced in the description, and GPKE is no example"""
+    tools = {t.name: t for t in asyncio.run(_build_test_mcp(app)._list_tools())}  # pylint: disable=protected-access
+    tool = tools["generate_fristen_for_type"]
+    assert "2025-05-27" in (tool.description or "")
+    assert "empty list" in (tool.description or "")
+    assert "e.g. MABIS" in tool.parameters["properties"]["fristen_type"]["description"]
+    for name, other in tools.items():
+        texts = [other.description or ""] + [p.get("description", "") for p in other.parameters["properties"].values()]
+        assert not any("e.g., GPKE" in text for text in texts), name
+
+
+def test_gpkes_empty_result_is_unchanged_on_rest_and_mabis_2026_is_not_empty(tester_client: TestClient) -> None:
+    """REST still answers 200 with [] for GPKE 2026; MABIS 2026 is non-empty"""
+    gpke = tester_client.get("/api/GenerateFristenForType/2026/GPKE")
+    assert gpke.status_code == 200
+    assert gpke.json() == []
+    mabis = tester_client.get("/api/GenerateFristenForType/2026/MABIS")
+    assert mabis.status_code == 200
+    assert len(mabis.json()) > 0
 
 
 def test_invalid_fristen_type_is_still_400_on_rest(tester_client: TestClient) -> None:
@@ -546,3 +571,56 @@ def test_end_date_type_semantics_match_the_tool_descriptions(
     description = tools[tool].parameters["properties"]["end_date_type"]["description"]
     assert f"2025-03-03, 5 {'calendar' if 'calendar' in tool else 'working'} days" in description
     assert expected in description
+
+
+def test_generate_fristen_for_type_mabis_2026_is_not_empty_over_mcp(tester_client: TestClient) -> None:
+    """MABIS 2026 returns Fristen over an MCP session (GPKE 2026 is the empty one)"""
+    session_id = _mcp_session(tester_client)
+    result = _mcp_call(
+        tester_client,
+        session_id,
+        call_id=2,
+        tool="generate_fristen_for_type",
+        arguments={"year": 2026, "fristen_type": "MABIS"},
+    )
+    assert result["result"].get("isError") is not True, f"tool call errored: {result}"
+    assert len(result["result"]["structuredContent"]["result"]) > 0
+
+
+def test_end_date_type_inclusive_matches_the_generated_nwt_fristen() -> None:
+    """
+    the nWT Fristen equal add_working_days(last day of the previous month, n, inclusive); 'exclusive' differs;
+    the description says exactly that (months starting on a weekend or holiday are included)
+    """
+    generator = FristenkalenderGenerator()
+    checked = 0
+    anchors_seen: set[date] = set()
+    for year in range(2022, 2028):
+        for frist in generator.generate_all_fristen(year):
+            if frist.label.endswith("LWT"):
+                continue
+            n = int(frist.label.removesuffix("WT"))
+            # the Frist counts from the first day of its own month or of one of the months before (e.g. 42WT)
+            candidates = [date(frist.date.year, frist.date.month, 1)]
+            for _ in range(3):
+                candidates.append((candidates[-1] - timedelta(days=1)).replace(day=1))
+            matching = [
+                first
+                for first in candidates
+                if add_working_days_endpoint(first - timedelta(days=1), n, "inclusive").result_date == frist.date
+            ]
+            assert matching, f"{frist.label} {frist.date}: no anchor month reproduces it with 'inclusive'"
+            anchors_seen.add(matching[0])
+            checked += 1
+            assert add_working_days_endpoint(matching[0] - timedelta(days=1), n, "exclusive").result_date > frist.date
+    assert checked > 500
+    assert date(2025, 3, 1) in anchors_seen  # 2025-03-01 is a Saturday
+    assert date(2026, 1, 1) in anchors_seen  # public holiday
+    tools = {t.name: t for t in asyncio.run(_build_test_mcp(app)._list_tools())}  # pylint: disable=protected-access
+    description = tools["add_working_days"].parameters["properties"]["end_date_type"]["description"]
+    assert "The nWT Fristen (5WT, 10WT, ... 42WT, counted from the start of a month) correspond to 'inclusive'" in (
+        description
+    )
+    assert "when start is the last day of the previous month" in description
+    assert "5WT Frist of March 2025 is 2025-03-07, the result for start 2025-02-28" in description
+    assert "LWT and 3LWT are counted back from the month end and cannot be reproduced with this tool." in description

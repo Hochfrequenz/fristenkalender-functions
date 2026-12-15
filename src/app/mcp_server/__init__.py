@@ -78,8 +78,9 @@ def build_instructions() -> str:
         "returns the last day of the Frist, `exclusive`, the default, the day after it). "
         "Use `is_working_day`, `next_working_day`, `previous_working_day` and "
         "`add_calendar_days` for single-date questions. For the Fristen of a year use `generate_all_fristen` "
-        "(all types) or `generate_fristen_for_type` (one of MABIS, GPKE, GELI, KOV). Dates are ISO "
-        "`YYYY-MM-DD`.\n\n"
+        "(all types) or `generate_fristen_for_type` (one of MABIS, GPKE, GELI, KOV). "
+        "GPKE has no Fristen from 2025-06-06 on (24h Lieferantenwechsel); an empty list for GPKE is correct. "
+        "Dates are ISO `YYYY-MM-DD`.\n\n"
         f"Not here: {'; '.join(clauses)}."
     )
 
@@ -87,12 +88,12 @@ def build_instructions() -> str:
 _DATE_NOTE = "Dates are ISO YYYY-MM-DD."
 
 
-def _end_date_type_text(days: str, unit: str, inclusive: str, exclusive: str) -> str:
+def _end_date_type_text(days: str, unit: str, inclusive: str, exclusive: str, note: str = "") -> str:
     """description of ``end_date_type`` with one worked example (pinned to the real behaviour by a test)"""
     return (
         "Which end of the Frist is returned. 'inclusive': the last day of the Frist; 'exclusive' (default): "
         f"the day after it, i.e. one {unit} later. Example: start 2025-03-03, 5 {days}: "
-        f"inclusive gives {inclusive}, exclusive gives {exclusive}."
+        f"inclusive gives {inclusive}, exclusive gives {exclusive}.{note}"
     )
 
 
@@ -122,7 +123,18 @@ _TOOL_TEXTS: dict[str, tuple[str, dict[str, str]]] = {
         {
             "start_date": "The date to start from, ISO YYYY-MM-DD.",
             "number_of_days": "Number of working days (Werktage) to add.",
-            "end_date_type": _end_date_type_text("working days", "working day", "2025-03-10", "2025-03-11"),
+            "end_date_type": _end_date_type_text(
+                "working days",
+                "working day",
+                "2025-03-10",
+                "2025-03-11",
+                note=(
+                    " The nWT Fristen (5WT, 10WT, ... 42WT, counted from the start of a month) correspond to "
+                    "'inclusive' when start is the last day of the previous month; the 5WT Frist of March 2025 is "
+                    "2025-03-07, the result for start 2025-02-28, 5 working days, inclusive. "
+                    "LWT and 3LWT are counted back from the month end and cannot be reproduced with this tool."
+                ),
+            ),
         },
     ),
     "add_calendar_days": (
@@ -141,10 +153,17 @@ _TOOL_TEXTS: dict[str, tuple[str, dict[str, str]]] = {
         {"year": "The calendar year, e.g. 2025."},
     ),
     "generate_fristen_for_type": (
-        "Generate the Fristen of the Fristenkalender of one type for a year.",
+        (
+            "Generate the Fristen of the Fristenkalender of one type for a year. "
+            "GPKE: the last Frist is 2025-05-27 (2025 returns 6 Fristen, 2026 and 2027 return an empty list); "
+            "an empty list for GPKE in a later year is correct, not an error. "
+            "MABIS, GELI and KOV return Fristen for 2024 to 2027."
+        ),
         {
             "year": "The calendar year, e.g. 2025.",
-            "fristen_type": "The Frist type: MABIS, GPKE, GELI or KOV.",
+            "fristen_type": (
+                "The Frist type: MABIS, GPKE, GELI or KOV, e.g. MABIS. GPKE has no Fristen after 2025-05-27."
+            ),
         },
     ),
 }
