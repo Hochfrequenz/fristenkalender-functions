@@ -34,7 +34,7 @@ Resource Metadata. There is no client secret — MCP clients identify themselves
 **Client ID Metadata Document** (CIMD, a public URL hosted by the client vendor) and do PKCE
 against `auth.hochfrequenz.de`. Dynamic Client Registration is disabled on the tenant, so only the
 CIMD clients set up on the tenant can connect: Claude (claude.ai / Desktop), Claude Code v2.1.81 or
-newer, VS Code (GitHub Copilot) and opencode. A CIMD client that is not set up fails with
+newer, VS Code (GitHub Copilot) and opencode. The Codex CLI works as well (verified 2026-12-15 with Codex 0.177.4): `codex mcp add fristenkalender --url https://fristenkalender-api.hochfrequenz.app/mcp`, then `codex mcp login fristenkalender`. Use the URL exactly as shown, without a trailing slash, because Codex derives its client identification from it. A CIMD client that is not set up fails with
 `Unknown client`; a client without CIMD fails with "does not support dynamic client registration".
 Both need a Hochfrequenz admin to register them; how the tenant is set up (and why)
 is documented in the private repo ahbicht-functions, `docs/auth0-mcp-client-registration.md`.
