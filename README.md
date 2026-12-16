@@ -97,10 +97,6 @@ stage and prod. How that works, and how to hold back or roll back a release, is 
 all apps in [hf-apps-collection `docs/RELEASING.md`](https://github.com/Hochfrequenz/hf-apps-collection/blob/main/docs/RELEASING.md).
 `:latest` moves only for a full release.
 
-### Azure (being retired)
-
-Until the cutover is complete, the old instance on Azure Container Apps
-(`fristenkalender-api.happyfield-64ecc075.westeurope.azurecontainerapps.io`) keeps running and is
-still updated by [`deploy-azure.yml`](.github/workflows/deploy-azure.yml) on every published
-release, so a rollback to it stays possible. It, `infra/bicep/` and `azure.yaml` are removed once
-both environments run on hf-apps-collection and MCP clients have moved to the new URL.
+Releases no longer deploy to Azure: the `azd` deployment was removed from this repository. The
+former instance on Azure Container Apps is not updated any more and is to be deleted once no
+client uses its URL.
