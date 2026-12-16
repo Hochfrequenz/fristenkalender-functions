@@ -141,6 +141,3 @@ obj/
 *.suo
 *.userosscache
 *.sln.docstates
-
-# Azure Developer CLI
-.azure/
