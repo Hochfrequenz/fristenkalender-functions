@@ -88,6 +88,52 @@ class TestAddWorkingDays:
         assert result.end_date_type == "inclusive"
 
 
+class TestEndDateTypeAroundZero:
+    """-1, +1 and -2 for both end date types; inclusive -1 counts backwards (issue 426)"""
+
+    @pytest.mark.parametrize(
+        "start,number_of_days,inclusive,exclusive",
+        [
+            pytest.param("2025-03-03", -2, "2025-02-27", "2025-02-26", id="monday-2"),
+            pytest.param("2025-03-03", -1, "2025-02-28", "2025-02-27", id="monday-1"),
+            pytest.param("2025-03-03", 1, "2025-03-04", "2025-03-05", id="monday+1"),
+            pytest.param("2025-03-08", -1, "2025-03-07", "2025-03-06", id="saturday-1"),
+            pytest.param("2025-03-08", 1, "2025-03-10", "2025-03-11", id="saturday+1"),
+            pytest.param("2025-03-09", -1, "2025-03-07", "2025-03-06", id="sunday-1"),
+            pytest.param("2025-03-09", 1, "2025-03-10", "2025-03-11", id="sunday+1"),
+            pytest.param("2025-12-25", -1, "2025-12-23", "2025-12-22", id="christmas-1"),
+            pytest.param("2025-12-25", 1, "2025-12-29", "2025-12-30", id="christmas+1"),
+            pytest.param("2025-12-29", -1, "2025-12-23", "2025-12-22", id="after_christmas-1"),
+            pytest.param("2025-04-21", -1, "2025-04-17", "2025-04-16", id="easter_monday-1"),
+            pytest.param("2025-04-21", 1, "2025-04-22", "2025-04-23", id="easter_monday+1"),
+        ],
+    )
+    def test_working_days(self, start: str, number_of_days: int, inclusive: str, exclusive: str):
+        for end_date_type, expected in (("inclusive", inclusive), ("exclusive", exclusive)):
+            response = client.get(f"/api/AddWorkingDays/{start}/{number_of_days}?end_date_type={end_date_type}")
+            assert response.status_code == HTTPStatus.OK
+            result = AddDaysResponse.model_validate(response.json())
+            assert result.number_of_days == number_of_days
+            assert result.result_date == date.fromisoformat(expected), end_date_type
+
+    @pytest.mark.parametrize(
+        "start,number_of_days,inclusive,exclusive",
+        [
+            pytest.param("2025-03-03", -2, "2025-03-02", "2025-03-01", id="monday-2"),
+            pytest.param("2025-03-03", -1, "2025-03-03", "2025-03-02", id="monday-1"),
+            pytest.param("2025-03-08", -1, "2025-03-08", "2025-03-07", id="saturday-1"),
+            pytest.param("2025-12-25", -1, "2025-12-25", "2025-12-24", id="christmas-1"),
+        ],
+    )
+    def test_calendar_days(self, start: str, number_of_days: int, inclusive: str, exclusive: str):
+        for end_date_type, expected in (("inclusive", inclusive), ("exclusive", exclusive)):
+            response = client.get(f"/api/AddCalendarDays/{start}/{number_of_days}?end_date_type={end_date_type}")
+            assert response.status_code == HTTPStatus.OK
+            result = AddDaysResponse.model_validate(response.json())
+            assert result.number_of_days == number_of_days
+            assert result.result_date == date.fromisoformat(expected), end_date_type
+
+
 class TestAddCalendarDays:
     def test_add_calendar_days(self):
         response = client.get("/api/AddCalendarDays/2024-01-02/10")
