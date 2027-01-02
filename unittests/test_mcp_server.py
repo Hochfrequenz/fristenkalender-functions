@@ -573,6 +573,23 @@ def test_end_date_type_semantics_match_the_tool_descriptions(
     assert expected in description
 
 
+@pytest.mark.parametrize(
+    ("tool", "expected"),
+    [("add_working_days", "2025-02-28"), ("add_calendar_days", "2025-03-03")],
+)
+def test_minus_one_inclusive_counts_backwards_over_mcp(tester_client: TestClient, tool: str, expected: str) -> None:
+    """the tools are derived from the REST routes, so they must not return a date after the start either"""
+    session_id = _mcp_session(tester_client)
+    result = _mcp_call(
+        tester_client,
+        session_id,
+        call_id=2,
+        tool=tool,
+        arguments={"start_date": "2025-03-03", "number_of_days": -1, "end_date_type": "inclusive"},
+    )
+    assert result["result"]["structuredContent"]["result_date"] == expected
+
+
 def test_generate_fristen_for_type_mabis_2026_is_not_empty_over_mcp(tester_client: TestClient) -> None:
     """MABIS 2026 returns Fristen over an MCP session (GPKE 2026 is the empty one)"""
     session_id = _mcp_session(tester_client)
